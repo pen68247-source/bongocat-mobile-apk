@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">BongoCat Mobile</string>
+    <string name="accessibility_desc">Captura teclas do teclado físico/Bluetooth para animar o BongoCat na sua live.</string>
+</resources>
