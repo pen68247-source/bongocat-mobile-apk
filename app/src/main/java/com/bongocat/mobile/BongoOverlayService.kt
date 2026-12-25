@@ -26,6 +26,11 @@ class BongoOverlayService : Service() {
     private var pawImg: ImageView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val keyCache = HashMap<String, Bitmap>()
+    private val autoUpRunnable = Runnable {
+        pawImg?.visibility = View.INVISIBLE
+        catActive?.visibility = View.INVISIBLE
+        catIdle?.visibility = View.VISIBLE
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,7 +51,10 @@ class BongoOverlayService : Service() {
     }
 
     private fun buildOverlay() {
-        val container = FrameLayout(this)
+        val prefs = getSharedPreferences("bongo_prefs", Context.MODE_PRIVATE)
+        val container = FrameLayout(this).apply {
+            alpha = prefs.getFloat("alpha", 1f).coerceIn(0.2f, 1f)
+        }
 
         val bgView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -110,7 +118,8 @@ class BongoOverlayService : Service() {
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -121,9 +130,17 @@ class BongoOverlayService : Service() {
 
     private fun applySavedTransform() {
         val view = rootView ?: return
+        val prefs = getSharedPreferences("bongo_prefs", Context.MODE_PRIVATE)
+        view.alpha = prefs.getFloat("alpha", 1f).coerceIn(0.2f, 1f)
         try {
             windowManager?.updateViewLayout(view, createParams())
         } catch (_: Exception) {}
+    }
+
+    private fun setViewHidden(hidden: Boolean) {
+        mainHandler.post {
+            rootView?.visibility = if (hidden) View.GONE else View.VISIBLE
+        }
     }
 
     private fun handleKey(action: String, key: String) {
@@ -132,6 +149,7 @@ class BongoOverlayService : Service() {
             val active = catActive ?: return@post
             val paw = pawImg ?: return@post
 
+            mainHandler.removeCallbacks(autoUpRunnable)
             if (action == "down") {
                 idle.visibility = View.INVISIBLE
                 active.visibility = View.VISIBLE
@@ -145,6 +163,7 @@ class BongoOverlayService : Service() {
                 } else {
                     paw.visibility = View.INVISIBLE
                 }
+                mainHandler.postDelayed(autoUpRunnable, 140)
             } else {
                 paw.visibility = View.INVISIBLE
                 active.visibility = View.INVISIBLE
@@ -155,6 +174,7 @@ class BongoOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacks(autoUpRunnable)
         rootView?.let {
             try { windowManager?.removeView(it) } catch (_: Exception) {}
         }
@@ -188,6 +208,10 @@ class BongoOverlayService : Service() {
         )
 
         fun isRunning(): Boolean = instanceRef?.get() != null
+
+        fun setHidden(hidden: Boolean) {
+            instanceRef?.get()?.setViewHidden(hidden)
+        }
 
         fun onKeyEvent(action: String, key: String) {
             instanceRef?.get()?.handleKey(action, key)
