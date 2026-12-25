@@ -4,12 +4,12 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -32,6 +32,10 @@ class BongoOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         instanceRef = WeakReference(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         buildOverlay()
     }
@@ -41,28 +45,20 @@ class BongoOverlayService : Service() {
         return START_STICKY
     }
 
-    private fun loadAssetBitmap(path: String): Bitmap? {
-        return try {
-            assets.open(path).use { BitmapFactory.decodeStream(it) }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private fun buildOverlay() {
         val container = FrameLayout(this)
 
         val bgView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(loadAssetBitmap("sprites/background.png"))
+            BongoSprites.getBackground()?.let { setImageBitmap(it) }
         }
         val idle = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(loadAssetBitmap("sprites/cover.png"))
+            BongoSprites.getCover()?.let { setImageBitmap(it) }
         }
         val active = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(loadAssetBitmap("sprites/catActive.png"))
+            BongoSprites.getActive()?.let { setImageBitmap(it) }
             visibility = View.INVISIBLE
         }
         val paw = ImageView(this).apply {
@@ -84,14 +80,18 @@ class BongoOverlayService : Service() {
         catActive = active
         pawImg = paw
 
-        val params = createParams()
-        windowManager?.addView(container, params)
+        try {
+            windowManager?.addView(container, createParams())
+        } catch (_: Exception) {
+            rootView = null
+            stopSelf()
+        }
     }
 
     private fun createParams(): WindowManager.LayoutParams {
         val prefs = getSharedPreferences("bongo_prefs", Context.MODE_PRIVATE)
         val density = resources.displayMetrics.density
-        val baseW = (240f * density)
+        val baseW = 240f * density
         val baseH = baseW * 354f / 612f
         val scale = prefs.getFloat("scale", 1f).coerceIn(0.4f, 2.6f)
         val posX = prefs.getFloat("pos_x", 40f * density).toInt()
@@ -137,7 +137,7 @@ class BongoOverlayService : Service() {
                 active.visibility = View.VISIBLE
                 val file = KEY_TO_FILE[key.uppercase()]
                 if (file != null) {
-                    val bmp = keyCache[file] ?: loadAssetBitmap("sprites/$file")?.also { keyCache[file] = it }
+                    val bmp = keyCache[file] ?: BongoSprites.loadKeySprite(this, file)?.also { keyCache[file] = it }
                     if (bmp != null) {
                         paw.setImageBitmap(bmp)
                         paw.visibility = View.VISIBLE
@@ -200,11 +200,15 @@ class BongoOverlayService : Service() {
         }
 
         fun start(ctx: Context) {
-            ctx.startService(Intent(ctx, BongoOverlayService::class.java))
+            try {
+                ctx.startService(Intent(ctx, BongoOverlayService::class.java))
+            } catch (_: Exception) {}
         }
 
         fun stop(ctx: Context) {
-            ctx.stopService(Intent(ctx, BongoOverlayService::class.java))
+            try {
+                ctx.stopService(Intent(ctx, BongoOverlayService::class.java))
+            } catch (_: Exception) {}
         }
     }
 }

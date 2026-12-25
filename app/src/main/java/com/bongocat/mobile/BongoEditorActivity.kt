@@ -3,7 +3,6 @@ package com.bongocat.mobile
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ActivityInfo
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -11,7 +10,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
-import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -45,7 +43,6 @@ class BongoEditorActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#2B2D31"))
         }
 
-        // Caixa do Bongo com borda tracejada suave
         val boxBg = GradientDrawable().apply {
             setColor(Color.TRANSPARENT)
             setStroke((1.5f * density).toInt(), Color.parseColor("#80FFFFFF"), 10f * density, 6f * density)
@@ -59,11 +56,11 @@ class BongoEditorActivity : AppCompatActivity() {
 
         val bgView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            assets.open("sprites/background.png").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+            BongoSprites.getBackground()?.let { setImageBitmap(it) }
         }
         val coverView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            assets.open("sprites/cover.png").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+            BongoSprites.getCover()?.let { setImageBitmap(it) }
         }
         val imgLp = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -72,7 +69,7 @@ class BongoEditorActivity : AppCompatActivity() {
         bongoBox.addView(bgView, imgLp)
         bongoBox.addView(coverView, imgLp)
 
-        // Alça de mover (✥) no canto superior direito — estilo editor de HUD de Minecraft
+        // Alça de mover (✥) no canto superior direito — estilo HUD de Minecraft
         val handleSize = (42f * density).toInt()
         val handleBg = GradientDrawable().apply {
             setColor(Color.parseColor("#007AFF"))
@@ -94,7 +91,6 @@ class BongoEditorActivity : AppCompatActivity() {
         }
         bongoBox.addView(moveHandle, handleLp)
 
-        // Estado salvo
         currentScale = prefs.getFloat("scale", 1f).coerceIn(0.4f, 2.6f)
         val savedX = prefs.getFloat("pos_x", 60f * density)
         val savedY = prefs.getFloat("pos_y", 72f * density)
@@ -131,7 +127,7 @@ class BongoEditorActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "Configurar o Bongo  •  Arraste ✥ para mover  •  Pinça para tamanho"
+            text = "Configurar o Bongo  •  Arraste ✥  •  Pinça"
             setTextColor(Color.parseColor("#E5E7EB"))
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -170,7 +166,6 @@ class BongoEditorActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         )
 
-        // Indicador discreto de tamanho
         val pillBg = GradientDrawable().apply {
             setColor(Color.parseColor("#AA000000"))
             cornerRadius = 16f * density
@@ -191,7 +186,6 @@ class BongoEditorActivity : AppCompatActivity() {
             ).apply { bottomMargin = (14f * density).toInt() }
         )
 
-        // Mover segurando a alça ✥
         moveHandle.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -208,7 +202,6 @@ class BongoEditorActivity : AppCompatActivity() {
             }
         }
 
-        // Movimento de pinça com 2 dedos em qualquer lugar da tela/Bongo
         val scaleDetector = ScaleGestureDetector(
             this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
