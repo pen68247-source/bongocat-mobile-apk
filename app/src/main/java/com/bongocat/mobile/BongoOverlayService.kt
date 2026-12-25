@@ -3,7 +3,6 @@ package com.bongocat.mobile
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
@@ -25,11 +24,11 @@ class BongoOverlayService : Service() {
     private var catActive: ImageView? = null
     private var pawImg: ImageView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val keyCache = HashMap<String, Bitmap>()
-    private val autoUpRunnable = Runnable {
-        pawImg?.visibility = View.INVISIBLE
-        catActive?.visibility = View.INVISIBLE
-        catIdle?.visibility = View.VISIBLE
+    private val heldKeys = ArrayList<String>()
+
+    private val safetyRelease = Runnable {
+        heldKeys.clear()
+        renderPose()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -143,38 +142,55 @@ class BongoOverlayService : Service() {
         }
     }
 
-    private fun handleKey(action: String, key: String) {
-        mainHandler.post {
-            val idle = catIdle ?: return@post
-            val active = catActive ?: return@post
-            val paw = pawImg ?: return@post
+    private fun renderPose() {
+        val idle = catIdle ?: return
+        val active = catActive ?: return
+        val paw = pawImg ?: return
 
-            mainHandler.removeCallbacks(autoUpRunnable)
+        if (heldKeys.isEmpty()) {
+            paw.visibility = View.INVISIBLE
+            active.visibility = View.INVISIBLE
+            idle.visibility = View.VISIBLE
+            return
+        }
+
+        val currentKey = heldKeys.last()
+        val bmp = BongoSprites.getKeyBitmap(this, currentKey)
+        if (bmp != null) {
+            idle.visibility = View.INVISIBLE
+            active.visibility = View.VISIBLE
+            paw.setImageBitmap(bmp)
+            paw.visibility = View.VISIBLE
+        } else {
+            // Segurança extra: nunca mostra catActive sem pata
+            paw.visibility = View.INVISIBLE
+            active.visibility = View.INVISIBLE
+            idle.visibility = View.VISIBLE
+        }
+    }
+
+    private fun handleKey(action: String, rawKey: String) {
+        val k = rawKey.uppercase()
+        mainHandler.post {
+            mainHandler.removeCallbacks(safetyRelease)
             if (action == "down") {
-                idle.visibility = View.INVISIBLE
-                active.visibility = View.VISIBLE
-                val file = KEY_TO_FILE[key.uppercase()]
-                if (file != null) {
-                    val bmp = keyCache[file] ?: BongoSprites.loadKeySprite(this, file)?.also { keyCache[file] = it }
-                    if (bmp != null) {
-                        paw.setImageBitmap(bmp)
-                        paw.visibility = View.VISIBLE
-                    }
-                } else {
-                    paw.visibility = View.INVISIBLE
-                }
-                mainHandler.postDelayed(autoUpRunnable, 140)
+                heldKeys.remove(k)
+                heldKeys.add(k) // sempre pula imediatamente para a tecla mais nova!
+                renderPose()
+                mainHandler.postDelayed(safetyRelease, 1200)
             } else {
-                paw.visibility = View.INVISIBLE
-                active.visibility = View.INVISIBLE
-                idle.visibility = View.VISIBLE
+                heldKeys.remove(k)
+                renderPose()
+                if (heldKeys.isNotEmpty()) {
+                    mainHandler.postDelayed(safetyRelease, 1200)
+                }
             }
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        mainHandler.removeCallbacks(autoUpRunnable)
+        mainHandler.removeCallbacks(safetyRelease)
         rootView?.let {
             try { windowManager?.removeView(it) } catch (_: Exception) {}
         }
@@ -184,28 +200,6 @@ class BongoOverlayService : Service() {
 
     companion object {
         private var instanceRef: WeakReference<BongoOverlayService>? = null
-
-        private val KEY_TO_FILE = mapOf(
-            "A" to "left-keys/KeyA.png", "B" to "left-keys/KeyB.png", "C" to "left-keys/KeyC.png",
-            "D" to "left-keys/KeyD.png", "E" to "left-keys/KeyE.png", "F" to "left-keys/KeyF.png",
-            "G" to "left-keys/KeyG.png", "H" to "left-keys/KeyH.png", "I" to "left-keys/KeyI.png",
-            "J" to "left-keys/KeyJ.png", "K" to "left-keys/KeyK.png", "L" to "left-keys/KeyL.png",
-            "M" to "left-keys/KeyM.png", "N" to "left-keys/KeyN.png", "O" to "left-keys/KeyO.png",
-            "P" to "left-keys/KeyP.png", "Q" to "left-keys/KeyQ.png", "R" to "left-keys/KeyR.png",
-            "S" to "left-keys/KeyS.png", "T" to "left-keys/KeyT.png", "U" to "left-keys/KeyU.png",
-            "V" to "left-keys/KeyV.png", "W" to "left-keys/KeyW.png", "X" to "left-keys/KeyX.png",
-            "Y" to "left-keys/KeyY.png", "Z" to "left-keys/KeyZ.png",
-            "0" to "left-keys/Num0.png", "1" to "left-keys/Num1.png", "2" to "left-keys/Num2.png",
-            "3" to "left-keys/Num3.png", "4" to "left-keys/Num4.png", "5" to "left-keys/Num5.png",
-            "6" to "left-keys/Num6.png", "7" to "left-keys/Num7.png", "8" to "left-keys/Num8.png",
-            "9" to "left-keys/Num9.png",
-            "SPACE" to "left-keys/Space.png", "SHIFT" to "left-keys/Shift.png",
-            "CTRL" to "left-keys/Control.png", "ALT" to "left-keys/Alt.png",
-            "TAB" to "left-keys/Tab.png", "CAPS" to "left-keys/CapsLock.png",
-            "ENTER" to "left-keys/Return.png", "ESC" to "left-keys/Escape.png",
-            "BACKSPACE" to "left-keys/Backspace.png", "DELETE" to "left-keys/Delete.png",
-            "BACKQUOTE" to "left-keys/BackQuote.png", "SLASH" to "left-keys/Slash.png"
-        )
 
         fun isRunning(): Boolean = instanceRef?.get() != null
 
