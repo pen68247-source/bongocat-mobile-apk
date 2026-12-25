@@ -1,16 +1,28 @@
 package com.bongocat.mobile
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class BongoKeyService : AccessibilityService() {
 
+    private val netExecutor = Executors.newSingleThreadExecutor()
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Não precisamos ler conteúdo de tela
+        // Não lemos conteúdo de tela
     }
 
     override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        super.onDestroy()
+        netExecutor.shutdownNow()
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val mapped = mapKeyCode(event.keyCode) ?: return false
@@ -19,9 +31,48 @@ class BongoKeyService : AccessibilityService() {
             KeyEvent.ACTION_UP -> "up"
             else -> return false
         }
+
+        // 1) Resposta instantânea no overlay nativo da tela (sem lag, sem WebView)
+        if (BongoOverlayService.isRunning()) {
+            BongoOverlayService.onKeyEvent(action, mapped)
+        }
+
+        // 2) Atualiza o WebView se o app estiver aberto
         MainActivity.dispatchKeyEvent(action, mapped)
+
+        // 3) Envia direto pro servidor Render em segundo plano (funciona dentro do PRISM Live Studio!)
+        val prefs = getSharedPreferences("bongo_prefs", Context.MODE_PRIVATE)
+        val room = prefs.getString("room_code", "") ?: ""
+        if (room.isNotEmpty()) {
+            val type = if (action == "down") "key_down" else "key_up"
+            sendEventToServer(room, type, mapped)
+        }
+
         // Retorna false para NÃO bloquear a tecla no jogo!
         return false
+    }
+
+    private fun sendEventToServer(room: String, type: String, key: String) {
+        netExecutor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL("https://bongocat-mobile-servidor.onrender.com/api/event")
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 2000
+                    readTimeout = 2000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+                val json = "{\"room\":\"$room\",\"type\":\"$type\",\"key\":\"$key\"}"
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(json) }
+                conn.responseCode // dispara requisição
+            } catch (_: Exception) {
+                // Ignora erro de rede temporário para não travar o serviço
+            } finally {
+                conn?.disconnect()
+            }
+        }
     }
 
     private fun mapKeyCode(code: Int): String? = when (code) {

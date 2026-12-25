@@ -7,8 +7,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -47,7 +49,9 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        webView = WebView(this)
+        webView = WebView(this).apply {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
         setContentView(webView)
         instanceRef = WeakReference(this)
 
@@ -85,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     class AndroidBridge(private val ctx: Context) {
+
         @JavascriptInterface
         fun copyText(text: String) {
             val cb = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -94,6 +99,70 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openAccessibilitySettings() {
             val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(i)
+        }
+
+        @JavascriptInterface
+        fun isAccessibilityEnabled(): Boolean {
+            val enabledServices = Settings.Secure.getString(
+                ctx.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            return enabledServices.contains(ctx.packageName, ignoreCase = true)
+        }
+
+        @JavascriptInterface
+        fun canDrawOverlays(): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Settings.canDrawOverlays(ctx)
+            } else {
+                true
+            }
+        }
+
+        @JavascriptInterface
+        fun requestOverlayPermission() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val i = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${ctx.packageName}")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                ctx.startActivity(i)
+            }
+        }
+
+        @JavascriptInterface
+        fun syncState(roomCode: String, mode: String) {
+            val prefs = ctx.getSharedPreferences("bongo_prefs", Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString("room_code", roomCode.trim().uppercase())
+                .putString("overlay_mode", mode)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun setScreenOverlayEnabled(enabled: Boolean) {
+            if (enabled) {
+                if (canDrawOverlays()) {
+                    BongoOverlayService.start(ctx)
+                } else {
+                    requestOverlayPermission()
+                }
+            } else {
+                BongoOverlayService.stop(ctx)
+            }
+        }
+
+        @JavascriptInterface
+        fun isScreenOverlayRunning(): Boolean {
+            return BongoOverlayService.isRunning()
+        }
+
+        @JavascriptInterface
+        fun openBongoConfigurator() {
+            val i = Intent(ctx, BongoEditorActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             ctx.startActivity(i)
